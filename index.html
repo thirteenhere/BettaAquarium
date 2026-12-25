@@ -115,7 +115,10 @@ function dropFood(x,z){
 
 // betta
 let fish=null,mixer=null,actions={},current=null,mode='Swim';
-const fishState={pos:new THREE.Vector3(0,.4,0),heading:0,target:new THREE.Vector3(4,.6,-2),speed:1.1,turnT:0};
+const fishState={pos:new THREE.Vector3(0,.4,0),heading:0,target:new THREE.Vector3(4,.6,-2),speed:0,turnVel:0,roll:0,pitchS:0,prevY:.4};
+let userMode='Swim',feeding=false;
+const bursts=[];
+function burst(p){for(let i=0;i<6;i++){const m=new THREE.Mesh(new THREE.SphereGeometry(.045,8,8),new THREE.MeshBasicMaterial({color:0xdff6ff,transparent:true,opacity:.9}));m.position.copy(p);m.userData.v=new THREE.Vector3((Math.random()-.5)*.8,Math.random()*.9+.4,(Math.random()-.5)*.8);scene.add(m);bursts.push(m)}}
 function setAction(name){
  if(!actions[name]||current===actions[name])return;
  const next=actions[name];next.reset().fadeIn(.35).play();
@@ -159,7 +162,7 @@ canvas.addEventListener('pointermove',e=>{
  }
 });
 function endPointer(e){
- const wasTap=pointers.size===1&&moved<8&&performance.now()-downT<350;
+ const wasTap=pointers.size===1&&moved<14&&performance.now()-downT<500;
  pointers.delete(e.pointerId);if(pointers.size<2)lastPinch=0;
  if(wasTap){ // feed at tapped water point
   const ndc=new THREE.Vector2(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);
@@ -173,7 +176,8 @@ canvas.addEventListener('pointerup',endPointer);
 canvas.addEventListener('pointercancel',e=>pointers.delete(e.pointerId));
 canvas.addEventListener('wheel',e=>{tdist=Math.max(6,Math.min(24,tdist+e.deltaY*.02))},{passive:true});
 
-document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>setAction(b.dataset.a));
+document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{userMode=b.dataset.a;feeding=false;setAction(userMode)});
+window.__feed=(x,z)=>dropFood(x,z);window.__fishState=fishState;
 let night=false;
 document.getElementById('theme').onclick=e=>{
  night=!night;e.target.textContent=night?'☀️ Day':'🌙 Night';
@@ -188,6 +192,7 @@ addEventListener('resize',resize);resize();
 const clock=new THREE.Clock();const dummy=new THREE.Object3D();
 const params=new URLSearchParams(location.search);
 if(params.get('night'))document.getElementById('theme').click();
+if(params.get('autofeed'))setTimeout(()=>dropFood(4,2),1200);
 function animate(){
  requestAnimationFrame(animate);
  const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime;
@@ -195,29 +200,54 @@ function animate(){
  // swim steering
  if(fish){
   const st=fishState;
-  let goal=st.target;
-  if(foods.length){goal=foods[0].position}
-  const to=goal.clone().sub(st.pos);const d=to.length();
-  if(d<.7){
-   if(foods.length){scene.remove(foods[0]);foods.shift()}
-   else st.target.set((Math.random()-.5)*15,-1.4+Math.random()*4.4,(Math.random()-.5)*15);
+  // nearest flake is the goal while food exists
+  let goal=st.target,nearest=null,nd=1e9;
+  foods.forEach(f=>{const dd=f.position.distanceTo(st.pos);if(dd<nd){nd=dd;nearest=f}});
+  if(nearest){goal=nearest.position;
+   if(!feeding){feeding=true;if(mode!=='Attack')setAction('SwimFast')}}
+  else if(feeding){feeding=false;setAction(userMode)}
+  const to=goal.clone().sub(st.pos);const d=Math.hypot(to.x,to.z);
+  const mouth=st.pos.clone().add(new THREE.Vector3(Math.sin(st.heading)*1.15,.1,Math.cos(st.heading)*1.15));
+  if(nearest&&mouth.distanceTo(nearest.position)<.62){
+   burst(nearest.position);scene.remove(nearest);foods.splice(foods.indexOf(nearest),1);
+  }else if(!nearest&&d<1.1){
+   st.target.set((Math.random()-.5)*15,-1.4+Math.random()*4.4,(Math.random()-.5)*15);
   }
   const desired=Math.atan2(to.x,to.z);
   let diff=desired-st.heading;
   while(diff>Math.PI)diff-=Math.PI*2;while(diff<-Math.PI)diff+=Math.PI*2;
-  st.heading+=THREE.MathUtils.clamp(diff,-1.6*dt,1.6*dt);
-  const sp=mode==='Idle'?.12:mode==='SwimFast'?3.1:mode==='Attack'?.5:1.25;
-  st.pos.x+=Math.sin(st.heading)*sp*dt;
-  st.pos.z+=Math.cos(st.heading)*sp*dt;
-  st.pos.y+=THREE.MathUtils.clamp(to.y,-1,1)*dt*.8;
-  st.pos.y=THREE.MathUtils.clamp(st.pos.y,-2,3.2);
+  // smooth steering: angular velocity eases toward the needed turn
+  const wantTurn=THREE.MathUtils.clamp(diff*2.2,-1.9,1.9);
+  st.turnVel+=(wantTurn-st.turnVel)*Math.min(1,dt*4.5);
+  st.heading+=st.turnVel*dt;
+  // speed curve: slow into turns, ease near goal, glide pulses, smooth accel
+  const base=feeding?3.0:mode==='Idle'?.15:mode==='SwimFast'?3.1:mode==='Attack'?.5:1.35;
+  const turnFactor=THREE.MathUtils.clamp(Math.cos(diff),.22,1);
+  const nearFactor=nearest?THREE.MathUtils.clamp(d/2.2,.45,1):THREE.MathUtils.clamp(d/4,.55,1);
+  const glide=feeding?1:.82+.18*Math.sin(t*1.4); // tail-beat surge + glide
+  const targetSpeed=base*turnFactor*nearFactor*glide;
+  const accel=targetSpeed>st.speed?1.7:2.6;
+  st.speed+=THREE.MathUtils.clamp(targetSpeed-st.speed,-accel*dt,accel*dt);
+  st.pos.x+=Math.sin(st.heading)*st.speed*dt;
+  st.pos.z+=Math.cos(st.heading)*st.speed*dt;
+  const vy=THREE.MathUtils.clamp(to.y,-1.6,1.6)*Math.min(1,st.speed)*.55;
+  st.pos.y=THREE.MathUtils.clamp(st.pos.y+vy*dt,-2,3.2);
   const rr=Math.hypot(st.pos.x,st.pos.z);
-  if(rr>11){st.pos.x*=11/rr;st.pos.z*=11/rr;st.target.set((Math.random()-.5)*10,st.pos.y,(Math.random()-.5)*10)}
+  if(rr>11){st.pos.x*=11/rr;st.pos.z*=11/rr;if(!nearest)st.target.set((Math.random()-.5)*10,st.pos.y,(Math.random()-.5)*10)}
   fish.position.copy(st.pos);
-  fish.position.y+=Math.sin(t*2)*.05;
-  fish.rotation.y=st.heading+Math.PI; // model faces -Z after centering; verified in screenshot
-  fish.rotation.z=THREE.MathUtils.clamp(-diff*.35,-.4,.4);
+  fish.position.y+=Math.sin(t*2.2)*.045;
+  fish.rotation.y=st.heading; // model nose faces +Z: heading is nose-first (fixed reverse swim)
+  const wantRoll=THREE.MathUtils.clamp(-st.turnVel*.32,-.5,.5);
+  st.roll+=(wantRoll-st.roll)*Math.min(1,dt*5);
+  fish.rotation.z=st.roll;
+  const wantPitch=THREE.MathUtils.clamp(-vy*.22,-.35,.35);
+  st.pitchS+=(wantPitch-st.pitchS)*Math.min(1,dt*4);
+  fish.rotation.x=st.pitchS;
+  if(current)current.timeScale=THREE.MathUtils.clamp(.55+st.speed*.55,.5,2.3);
  }
+ // eat-burst bubbles
+ for(let i=bursts.length-1;i>=0;i--){const b=bursts[i];b.position.addScaledVector(b.userData.v,dt);b.material.opacity-=dt*1.4;
+  if(b.material.opacity<=0){scene.remove(b);bursts.splice(i,1)}}
  // plants sway
  plants.forEach(p=>{p.rotation.z=Math.sin(t*1.1+p.userData.ph)*.13;p.rotation.x=Math.cos(t*.9+p.userData.ph)*.06});
  // bubbles rise
