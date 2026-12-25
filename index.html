@@ -45,7 +45,7 @@ import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {Reflector} from 'three/addons/objects/Reflector.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-// betta-gfx-lighting-fps
+// betta-gfx-lighting-fps betta-gfx-crashfix
 import {BETTA_B64} from './betta-model.js';
 
 const canvas=document.getElementById('c');
@@ -54,6 +54,10 @@ renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();
+ const l=document.getElementById('load');l.style.display='flex';
+ l.textContent='Graphics reset — tap to reload 🐠';l.onclick=()=>location.reload();});
+canvas.addEventListener('webglcontextrestored',()=>location.reload());
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x0a4a63);
 scene.fog=new THREE.Fog(0x0a4a63,18,42);
@@ -165,22 +169,31 @@ const GFX_KEY='betta-gfx-v1';
 let gfx=[true,false,false,false,false,false,false,true,false,false,false];
 try{const saved=JSON.parse(localStorage.getItem(GFX_KEY));if(Array.isArray(saved)&&saved.length===11)gfx=saved.map(Boolean)}catch(e){}
 const fishMats=[];
+let prevGfx=null;
 function applyGfx(){
- document.querySelectorAll('[data-gfx]').forEach(cb=>cb.checked=!!gfx[+cb.dataset.gfx]);
- floorMat.map=gfx[0]?sandTex:null;floorMat.needsUpdate=true;
- fishMats.forEach(m=>{if('iridescence' in m){m.iridescence=gfx[1]?1:0;m.iridescenceIOR=1.6}
-  if('clearcoat' in m)m.clearcoat=gfx[1]?.85:.15;
-  m.roughness=gfx[0]?.38:.62;m.envMapIntensity=gfx[0]?1.25:.7;m.needsUpdate=true});
- if(mirror)mirror.visible=!!gfx[2]&&qualityLevel<2;
- caustics.visible=!!gfx[3];
- [leafMat,leafMat2].forEach(m=>{m.transparent=gfx[4];m.opacity=gfx[4]?.82:1;
-  m.emissiveIntensity=gfx[4]?1.5:.75;m.needsUpdate=true});
- sun.castShadow=!!gfx[5]&&qualityLevel<2;
- bubbles.visible=!!gfx[6];
- rayGroup.visible=!!gfx[7];
- if(gradePass)gradePass.uniforms.uDistort.value=gfx[8]?1:0;
- godGroup.visible=!!gfx[9];
- trail.visible=!!gfx[10];
+ const prev=prevGfx||gfx.map(()=>null);
+ const changed=i=>prev[i]!==gfx[i];
+ const guard=(name,fn)=>{try{fn()}catch(e){console.warn('gfx',name,e)}};
+ guard('ui',()=>document.querySelectorAll('[data-gfx]').forEach(cb=>cb.checked=!!gfx[+cb.dataset.gfx]));
+ if(changed(0))guard('detail',()=>{floorMat.map=gfx[0]?sandTex:null;floorMat.needsUpdate=true;
+  fishMats.forEach(m=>{m.roughness=gfx[0]?.38:.62;m.envMapIntensity=gfx[0]?1.25:.7})});
+ if(changed(1))guard('iridescence',()=>fishMats.forEach(m=>{
+  let structural=false;
+  if('iridescence' in m){const v=gfx[1]?1:0;if((m.iridescence>0)!==(v>0))structural=true;m.iridescence=v;m.iridescenceIOR=1.6}
+  if('clearcoat' in m){const v=gfx[1]?.85:.15;if((m.clearcoat>0)!==(v>0))structural=true;m.clearcoat=v}
+  if(structural)m.needsUpdate=true}));
+ guard('mirror',()=>{if(mirror)mirror.visible=!!gfx[2]&&qualityLevel<2});
+ guard('caustics',()=>{caustics.visible=!!gfx[3]});
+ if(changed(4))guard('plants',()=>[leafMat,leafMat2].forEach(m=>{
+  const tr=!!gfx[4];if(m.transparent!==tr){m.transparent=tr;m.needsUpdate=true}
+  m.opacity=tr?.82:1;m.emissiveIntensity=tr?1.5:.75}));
+ guard('shadows',()=>{sun.castShadow=!!gfx[5]&&qualityLevel<2}); // shadowMap stays enabled; only light toggles
+ guard('bubbles',()=>{bubbles.visible=!!gfx[6]});
+ guard('rays',()=>{rayGroup.visible=!!gfx[7]});
+ guard('distort',()=>{if(gradePass)gradePass.uniforms.uDistort.value=gfx[8]?1:0});
+ guard('godrays',()=>{godGroup.visible=!!gfx[9]});
+ guard('trail',()=>{trail.visible=!!gfx[10];if(!gfx[10])trailInit=false});
+ prevGfx=[...gfx];
  try{localStorage.setItem(GFX_KEY,JSON.stringify(gfx))}catch(e){}
 }
 // god-ray cones from surface
@@ -205,7 +218,7 @@ const caustics=new THREE.Mesh(new THREE.CircleGeometry(15.6,48),causticMat);
 caustics.rotation.x=-Math.PI/2;caustics.position.y=-3.14;caustics.visible=false;scene.add(caustics);
 // dynamic reflection: mirror just under sand sheen / water surface disc
 let mirror=null;
-try{mirror=new Reflector(new THREE.CircleGeometry(15.4,48),{clipBias:.003,textureWidth:512,textureHeight:512,color:0x39586a});
+try{mirror=new Reflector(new THREE.CircleGeometry(15.4,48),{clipBias:.003,textureWidth:256,textureHeight:256,color:0x39586a});
 mirror.rotation.x=-Math.PI/2;mirror.position.y=-3.17;mirror.visible=false;scene.add(mirror);}catch(e){mirror=null}
 // motion trail
 const TRAIL_N=70,trailPos=new Float32Array(TRAIL_N*3);
@@ -316,7 +329,9 @@ document.getElementById('theme').onclick=e=>{
 };
 
 document.getElementById('gfxBtn').onclick=()=>document.getElementById('gfxPanel').classList.toggle('open');
-document.querySelectorAll('[data-gfx]').forEach(cb=>cb.onchange=()=>{gfx[+cb.dataset.gfx]=cb.checked;applyGfx()});
+let gfxTimer=0;
+document.querySelectorAll('[data-gfx]').forEach(cb=>cb.onchange=()=>{gfx[+cb.dataset.gfx]=cb.checked;
+ clearTimeout(gfxTimer);gfxTimer=setTimeout(()=>requestAnimationFrame(applyGfx),140)});
 const fpsToggle=document.getElementById('fpsToggle');
 try{fpsToggle.checked=localStorage.getItem('betta-fps')==='1'}catch(e){}
 function syncFps(){document.getElementById('fpsPill').style.display=fpsToggle.checked?'block':'none';
@@ -330,12 +345,12 @@ const clock=new THREE.Clock();const dummy=new THREE.Object3D();
 const _to=new THREE.Vector3(),_mouth=new THREE.Vector3(),_fwd=new THREE.Vector3();
 let frameNo=0,fpsEMA=60,qualityLevel=0,qualityTimer=0;
 let fpsShown=0;
-function setQuality(level){qualityLevel=level;
+function setQuality(level){if(level===qualityLevel&&frameNo>0)return;qualityLevel=level;
  // expensive passes go first, resolution last (max fps, best visuals)
  if(bloomPass)bloomPass.enabled=level<1;
  sun.castShadow=!!gfx[5]&&level<2;
  if(mirror)mirror.visible=!!gfx[2]&&level<2;
- const pr=[1.75,1.75,1.75,1.45,1.2,1][level];
+ let pr=[1.75,1.75,1.75,1.45,1.2,1][level];if(gfx[2]&&gfx[5])pr=Math.min(pr,1.5);
  renderer.setPixelRatio(Math.min(devicePixelRatio,pr));
  useComposer=level<5;
  resize();
