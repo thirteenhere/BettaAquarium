@@ -118,68 +118,80 @@ import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {Reflector} from 'three/addons/objects/Reflector.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-// betta-gfx-lighting-fps betta-gfx-crashfix
+// betta-gfx-lighting-fps betta-gfx-crashfix betta-lowload-v3
+const params=new URLSearchParams(location.search);
+let SAFE=params.get('safe')==='1';
+try{if(sessionStorage.getItem('betta-safe')==='1')SAFE=true}catch(e){}
+const DPR_CAP=()=>SAFE?1:1.25;
 import {BETTA_B64} from './betta-model.js';
 
 const canvas=document.getElementById('c');
-const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
-renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const renderer=new THREE.WebGLRenderer({canvas,antialias:false,powerPreference:'low-power'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,DPR_CAP()));
+renderer.shadowMap.enabled=false; // off until user enables shadows (gfx 6)renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();
- if(window.__loadFail)window.__loadFail('Graphics reset — tap Retry 🐠');});
+ if(!SAFE){try{sessionStorage.setItem('betta-safe','1')}catch(err){}
+  if(window.__loadFail)window.__loadFail('Graphics reset — reloading in safe mode 🐠');
+  setTimeout(()=>{location.search='?safe=1'},700);}
+ else if(window.__loadFail)window.__loadFail('Graphics reset — tap Retry 🐠');});
 canvas.addEventListener('webglcontextrestored',()=>location.reload());
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x0a4a63);
 scene.fog=new THREE.Fog(0x0a4a63,18,42);
 const camera=new THREE.PerspectiveCamera(55,1,.1,100);
-let composer=null,bloomPass=null,gradePass=null,useComposer=true;
-try{composer=new EffectComposer(renderer,new THREE.WebGLRenderTarget(innerWidth,innerHeight,{samples:2,type:THREE.HalfFloatType}));
-composer.addPass(new RenderPass(scene,camera));
-bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth/2,innerHeight/2),.38,.65,.82);
-composer.addPass(bloomPass);
-gradePass=new ShaderPass({uniforms:{tDiffuse:{value:null},uTime:{value:0},uVig:{value:.34},uSat:{value:1.1},uWarm:{value:.04},uDistort:{value:0}},
-vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-fragmentShader:`uniform sampler2D tDiffuse;uniform float uTime,uVig,uSat,uWarm,uDistort;varying vec2 vUv;
-void main(){vec2 uv=vUv;uv.x+=sin(uv.y*28.+uTime*1.7)*.0022*uDistort;uv.y+=cos(uv.x*24.+uTime*1.3)*.0018*uDistort;
-vec4 c=texture2D(tDiffuse,uv);float l=dot(c.rgb,vec3(.299,.587,.114));
-c.rgb=mix(vec3(l),c.rgb,uSat);c.rgb+=vec3(uWarm,uWarm*.35,-uWarm*.6);
-float d=distance(vUv,vec2(.5));c.rgb*=1.-uVig*smoothstep(.45,.95,d);gl_FragColor=c;}`});
-composer.addPass(gradePass);composer.addPass(new OutputPass());}catch(e){composer=null;console.warn(e)}
+let composer=null,bloomPass=null,gradePass=null,useComposer=false;
+function ensureComposer(){ // created ONLY if user enables a heavy post effect
+ if(composer)return true;
+ try{composer=new EffectComposer(renderer,new THREE.WebGLRenderTarget(innerWidth,innerHeight,{samples:0,type:THREE.HalfFloatType}));
+ composer.addPass(new RenderPass(scene,camera));
+ bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth/2,innerHeight/2),night?.55:.38,.65,.82);
+ composer.addPass(bloomPass);
+ gradePass=new ShaderPass({uniforms:{tDiffuse:{value:null},uTime:{value:0},uVig:{value:.34},uSat:{value:1.1},uWarm:{value:.04},uDistort:{value:0}},
+ vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:`uniform sampler2D tDiffuse;uniform float uTime,uVig,uSat,uWarm,uDistort;varying vec2 vUv;
+ void main(){vec2 uv=vUv;uv.x+=sin(uv.y*28.+uTime*1.7)*.0022*uDistort;uv.y+=cos(uv.x*24.+uTime*1.3)*.0018*uDistort;
+ vec4 c=texture2D(tDiffuse,uv);float l=dot(c.rgb,vec3(.299,.587,.114));
+ c.rgb=mix(vec3(l),c.rgb,uSat);c.rgb+=vec3(uWarm,uWarm*.35,-uWarm*.6);
+ float d=distance(vUv,vec2(.5));c.rgb*=1.-uVig*smoothstep(.45,.95,d);gl_FragColor=c;}`});
+ composer.addPass(gradePass);composer.addPass(new OutputPass());
+ composer.setPixelRatio(renderer.getPixelRatio());composer.setSize(innerWidth,innerHeight);
+ return true}catch(e){composer=null;console.warn(e);return false}}
+let night=false;
 
 // lights
 const hemi=new THREE.HemisphereLight(0xbfeaff,0x0a3348,1.5);scene.add(hemi);
 const sun=new THREE.DirectionalLight(0xfff2d8,2.6);sun.position.set(6,12,4);
-sun.castShadow=false;sun.shadow.mapSize.set(1024,1024);
+sun.castShadow=false;sun.shadow.mapSize.set(512,512);
 sun.shadow.camera.left=-14;sun.shadow.camera.right=14;sun.shadow.camera.top=14;sun.shadow.camera.bottom=-14;
 sun.shadow.camera.near=2;sun.shadow.camera.far=32;sun.shadow.bias=-.0004;sun.shadow.normalBias=.03;
 scene.add(sun);scene.add(sun.target);
 const glow=new THREE.PointLight(0x66d9ff,18,30);glow.position.set(0,4,0);scene.add(glow);
 
 // tank floor + backdrop
-function sandTexture(){const cv=document.createElement('canvas');cv.width=cv.height=512;const x=cv.getContext('2d');
-x.fillStyle='#d9c49a';x.fillRect(0,0,512,512);
-for(let i=0;i<9000;i++){x.fillStyle=`hsl(${32+Math.random()*22},${28+Math.random()*35}%,${42+Math.random()*38}%)`;
-x.fillRect(Math.random()*512,Math.random()*512,1+Math.random()*2.4,1+Math.random()*2.4)}
+function sandTexture(){const cv=document.createElement('canvas');cv.width=cv.height=256;const x=cv.getContext('2d');
+x.fillStyle='#d9c49a';x.fillRect(0,0,256,256);
+for(let i=0;i<3200;i++){x.fillStyle=`hsl(${32+Math.random()*22},${28+Math.random()*35}%,${42+Math.random()*38}%)`;
+x.fillRect(Math.random()*256,Math.random()*256,1+Math.random()*2.4,1+Math.random()*2.4)}
 for(let i=0;i<130;i++){x.strokeStyle='rgba(120,92,55,.16)';x.beginPath();
-const y=Math.random()*512;x.moveTo(0,y);x.bezierCurveTo(150,y+18*(Math.random()-.5),340,y+22*(Math.random()-.5),512,y);x.stroke()}
+const y=Math.random()*256;x.moveTo(0,y);x.bezierCurveTo(75,y+9*(Math.random()-.5),170,y+11*(Math.random()-.5),256,y);x.stroke()}
 const tx=new THREE.CanvasTexture(cv);tx.wrapS=tx.wrapT=THREE.RepeatWrapping;tx.repeat.set(5,5);
-tx.colorSpace=THREE.SRGBColorSpace;tx.anisotropy=4;return tx}
+tx.colorSpace=THREE.SRGBColorSpace;tx.anisotropy=2;return tx}
 const sandTex=sandTexture();
 const floorMat=new THREE.MeshStandardMaterial({color:0xe6d3a8,map:sandTex,roughness:1});
-const floor=new THREE.Mesh(new THREE.CircleGeometry(16,48),floorMat);
+const floor=new THREE.Mesh(new THREE.CircleGeometry(16,32),floorMat);
 floor.receiveShadow=true;
 floor.rotation.x=-Math.PI/2;floor.position.y=-3.2;scene.add(floor);
 { // pebbles: one instanced draw
  const pebbles=new THREE.InstancedMesh(new THREE.SphereGeometry(1,7,6),
-  new THREE.MeshStandardMaterial({roughness:1}),180);
+  new THREE.MeshStandardMaterial({roughness:1}),108);
  const d=new THREE.Object3D(),col=new THREE.Color();
- for(let i=0;i<180;i++){const r=Math.sqrt(Math.random())*14,a=Math.random()*6.28,sc=.08+Math.random()*.22;
+ for(let i=0;i<108;i++){const r=Math.sqrt(Math.random())*14,a=Math.random()*6.28,sc=.08+Math.random()*.22;
   d.position.set(Math.cos(a)*r,-3.15,Math.sin(a)*r);d.scale.set(sc,sc*.55,sc);
   d.rotation.y=Math.random()*3;d.updateMatrix();pebbles.setMatrixAt(i,d.matrix);
   pebbles.setColorAt(i,col.setHSL(.08+Math.random()*.1,.35,.35+Math.random()*.35));}
- pebbles.receiveShadow=true;pebbles.castShadow=true;scene.add(pebbles);
+ pebbles.receiveShadow=false;pebbles.castShadow=false;scene.add(pebbles);
 }
 // rocks + castle-ish arch
 const rockMat=new THREE.MeshStandardMaterial({color:0x6b7a82,roughness:.95,flatShading:true});
@@ -196,7 +208,7 @@ const rockMat=new THREE.MeshStandardMaterial({color:0x6b7a82,roughness:.95,flatS
 const plants=[];
 const leafMat=new THREE.MeshStandardMaterial({color:0x1e9e62,side:THREE.DoubleSide,roughness:.7,emissive:0x063d22});
 const leafMat2=new THREE.MeshStandardMaterial({color:0x37c978,side:THREE.DoubleSide,roughness:.7,emissive:0x0a4a28});
-for(let i=0;i<26;i++){
+for(let i=0;i<16;i++){
  const h=2.2+Math.random()*3.4;
  const g=new THREE.PlaneGeometry(.34,h,1,8);g.translate(0,h/2,0);
  const pa=g.attributes.position;
@@ -204,42 +216,42 @@ for(let i=0;i<26;i++){
  const leaf=new THREE.Mesh(g,i%2?leafMat:leafMat2);
  const r=4.5+Math.random()*9,a=Math.random()*6.28;
  leaf.position.set(Math.cos(a)*r,-3.2,Math.sin(a)*r);
- leaf.rotation.y=Math.random()*3;leaf.userData.ph=Math.random()*6.28;leaf.castShadow=true;
+ leaf.rotation.y=Math.random()*3;leaf.userData.ph=Math.random()*6.28;leaf.castShadow=false;
  scene.add(leaf);plants.push(leaf);
 }
 // coral fans
 { // coral merged per colour (3 draw calls)
  const byColor=[[],[],[]],m4=new THREE.Matrix4();
- for(let i=0;i<9;i++){
+ for(let i=0;i<6;i++){
   const g=new THREE.ConeGeometry(.5+Math.random()*.5,1+Math.random(),7);
   const r=3+Math.random()*9,a=Math.random()*6.28;
   m4.makeTranslation(Math.cos(a)*r,-2.8,Math.sin(a)*r);g.applyMatrix4(m4);byColor[i%3].push(g)}
  byColor.forEach((geos,i)=>{if(!geos.length)return;
   const coral=new THREE.Mesh(mergeGeometries(geos),
    new THREE.MeshStandardMaterial({color:[0xff7a9c,0xff9e57,0xb388ff][i],roughness:.8,flatShading:true,emissive:0x331111}));
-  coral.castShadow=true;scene.add(coral)});
+  coral.castShadow=false;scene.add(coral)});
 }
 // bubbles
-const bubbleGeo=new THREE.SphereGeometry(.07,10,8);
+const bubbleGeo=new THREE.SphereGeometry(.07,8,6);
 const bubbleMat=new THREE.MeshPhysicalMaterial({color:0xcfefff,transparent:true,opacity:.35,roughness:.05,metalness:0});
-const bubbles=new THREE.InstancedMesh(bubbleGeo,bubbleMat,90);
-const bData=[];for(let i=0;i<90;i++)bData.push({x:(Math.random()-.5)*22,y:-3+Math.random()*8,z:(Math.random()-.5)*22,s:.5+Math.random()*1.6,v:.35+Math.random()*.8});
+const bubbles=new THREE.InstancedMesh(bubbleGeo,bubbleMat,54);
+const bData=[];for(let i=0;i<54;i++)bData.push({x:(Math.random()-.5)*22,y:-3+Math.random()*8,z:(Math.random()-.5)*22,s:.5+Math.random()*1.6,v:.35+Math.random()*.8});
 scene.add(bubbles);
 // light rays
 const rayGroup=new THREE.Group();scene.add(rayGroup);
 const rayMat=new THREE.MeshBasicMaterial({color:0xbfeaff,transparent:true,opacity:.07,side:THREE.DoubleSide,depthWrite:false});
-for(let i=0;i<6;i++){
+for(let i=0;i<4;i++){
  const ray=new THREE.Mesh(new THREE.PlaneGeometry(1.4+Math.random()*2,16),rayMat);
- ray.position.set(-8+i*3.2,3,-5-Math.random()*4);ray.rotation.z=.32;rayGroup.add(ray);
+ ray.position.set(-7+i*4.4,3,-5-Math.random()*4);ray.rotation.z=.32;rayGroup.add(ray);
 }
 // glass hint: big soft ring rim at top
-const rim=new THREE.Mesh(new THREE.TorusGeometry(15.6,.09,8,80),
+const rim=new THREE.Mesh(new THREE.TorusGeometry(15.6,.09,6,48),
  new THREE.MeshStandardMaterial({color:0x9fd8e8,transparent:true,opacity:.5,roughness:.2}));
 rim.rotation.x=Math.PI/2;rim.position.y=4.6;scene.add(rim);
 
-const GFX_KEY='betta-gfx-v1';
+const GFX_KEY='betta-gfx-v2-lowload'; // reset saved heavy combos that crashed phones
 let gfx=[true,false,false,false,false,false,false,true,false,false,false];
-try{const saved=JSON.parse(localStorage.getItem(GFX_KEY));if(Array.isArray(saved)&&saved.length===11)gfx=saved.map(Boolean)}catch(e){}
+try{const saved=JSON.parse(localStorage.getItem(GFX_KEY));if(Array.isArray(saved)&&saved.length===11&&!SAFE)gfx=saved.map(Boolean)}catch(e){}
 const fishMats=[];
 let prevGfx=null;
 function applyGfx(){
@@ -259,10 +271,14 @@ function applyGfx(){
  if(changed(4))guard('plants',()=>[leafMat,leafMat2].forEach(m=>{
   const tr=!!gfx[4];if(m.transparent!==tr){m.transparent=tr;m.needsUpdate=true}
   m.opacity=tr?.82:1;m.emissiveIntensity=tr?1.5:.75}));
- guard('shadows',()=>{sun.castShadow=!!gfx[5]&&qualityLevel<2}); // shadowMap stays enabled; only light toggles
+ if(changed(5))guard('shadows',()=>{const on=!!gfx[5]&&qualityLevel<2&&!SAFE;
+  if(renderer.shadowMap.enabled!==on){renderer.shadowMap.enabled=on;
+   scene.traverse(o=>{if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.needsUpdate=true)})}
+  sun.castShadow=on});
  guard('bubbles',()=>{bubbles.visible=!!gfx[6]});
  guard('rays',()=>{rayGroup.visible=!!gfx[7]});
- guard('distort',()=>{if(gradePass)gradePass.uniforms.uDistort.value=gfx[8]?1:0});
+ guard('distort',()=>{useComposer=!!gfx[8]&&qualityLevel<3&&!SAFE&&ensureComposer();
+  if(gradePass)gradePass.uniforms.uDistort.value=gfx[8]?1:0});
  guard('godrays',()=>{godGroup.visible=!!gfx[9]});
  guard('trail',()=>{trail.visible=!!gfx[10];if(!gfx[10])trailInit=false});
  prevGfx=[...gfx];
@@ -271,29 +287,27 @@ function applyGfx(){
 // god-ray cones from surface
 const godMat=new THREE.MeshBasicMaterial({color:0xd8f4ff,transparent:true,opacity:.1,side:THREE.DoubleSide,depthWrite:false,blending:THREE.AdditiveBlending});
 const godGroup=new THREE.Group();
-for(let i=0;i<5;i++){const cone=new THREE.Mesh(new THREE.ConeGeometry(1.1+i*.35,15,20,1,true),godMat);
- cone.position.set(-6+i*3,1.5,-4-i);cone.rotation.z=.3;godGroup.add(cone)}
+for(let i=0;i<3;i++){const cone=new THREE.Mesh(new THREE.ConeGeometry(1.1+i*.35,15,20,1,true),godMat);
+ cone.position.set(-5+i*5,1.5,-4-i);cone.rotation.z=.3;godGroup.add(cone)}
 godGroup.visible=false;scene.add(godGroup);
 // animated caustics on sand
 const causticMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
 uniforms:{uTime:{value:0},uStrength:{value:.5}},
 vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
 fragmentShader:`uniform float uTime,uStrength;varying vec2 vUv;
-float caust(vec2 p,float t){vec2 i=p;float c=1.;float inten=.005;
-for(int n=0;n<4;n++){float tt=t*(1.-(3.5/float(n+1)));i=p+vec2(cos(tt-i.x)+sin(tt+i.y),sin(tt-i.y)+cos(tt+i.x));
-c+=1./length(vec2(p.x/(sin(i.x+tt)/inten),p.y/(cos(i.y+tt)/inten)));}
-c/=4.;c=1.17-pow(c,1.4);return pow(abs(c),7.);}
-void main(){vec2 p=vUv*22.;float c=caust(p,uTime*.55);
+void main(){vec2 p=vUv*26.;
+float c=sin(p.x+sin(p.y*.8+uTime*.7)*2.+uTime*.5)*sin(p.y+cos(p.x*.7-uTime*.6)*2.-uTime*.4);
+c=pow(max(c,0.),3.);
 float fade=smoothstep(.5,.18,distance(vUv,vec2(.5)));
 gl_FragColor=vec4(vec3(.65,.9,1.)*c*uStrength*fade,c*uStrength*fade);}`});
-const caustics=new THREE.Mesh(new THREE.CircleGeometry(15.6,48),causticMat);
+const caustics=new THREE.Mesh(new THREE.CircleGeometry(15.6,32),causticMat);
 caustics.rotation.x=-Math.PI/2;caustics.position.y=-3.14;caustics.visible=false;scene.add(caustics);
 // dynamic reflection: mirror just under sand sheen / water surface disc
 let mirror=null;
-try{mirror=new Reflector(new THREE.CircleGeometry(15.4,48),{clipBias:.003,textureWidth:256,textureHeight:256,color:0x39586a});
+try{mirror=new Reflector(new THREE.CircleGeometry(15.4,32),{clipBias:.003,textureWidth:256,textureHeight:256,color:0x39586a});
 mirror.rotation.x=-Math.PI/2;mirror.position.y=-3.17;mirror.visible=false;scene.add(mirror);}catch(e){mirror=null}
 // motion trail
-const TRAIL_N=70,trailPos=new Float32Array(TRAIL_N*3);
+const TRAIL_N=40,trailPos=new Float32Array(TRAIL_N*3);
 const trailGeo=new THREE.BufferGeometry();
 trailGeo.setAttribute('position',new THREE.BufferAttribute(trailPos,3));
 const trail=new THREE.Line(trailGeo,new THREE.LineBasicMaterial({color:0x7fe7ff,transparent:true,opacity:.55}));
@@ -330,30 +344,43 @@ function setAction(name){
  current=next;mode=name;
  document.querySelectorAll('[data-a]').forEach(b=>b.classList.toggle('on',b.dataset.a===name));
 }
-if(window.__loadProgress)window.__loadProgress(93);
-const bin=atob(BETTA_B64);const buf=new Uint8Array(bin.length);
-for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
-if(window.__loadProgress)window.__loadProgress(96);
-new GLTFLoader().parse(buf.buffer,'',gltf=>{
- fish=gltf.scene;
- const box=new THREE.Box3().setFromObject(fish);
- const size=box.getSize(new THREE.Vector3());
- const s=3.1/Math.max(size.x,size.y,size.z);
- fish.scale.setScalar(s);
- const wrap=new THREE.Group();wrap.add(fish);
- const c=box.getCenter(new THREE.Vector3());
- fish.position.set(-c.x*s,-c.y*s,-c.z*s);
- fish=wrap;scene.add(fish);
- gltf.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;
- const ms=Array.isArray(o.material)?o.material:[o.material];
- ms.forEach(m=>{if(m&&!fishMats.includes(m))fishMats.push(m)})}});
- applyGfx();
- mixer=new THREE.AnimationMixer(gltf.scene);
- gltf.animations.forEach(a=>actions[a.name]=mixer.clipAction(a));
- setAction('Swim');
- if(window.__loadDone)window.__loadDone();
- window.__bettaReady=true;
-},err=>{if(window.__loadFail)window.__loadFail('Could not load betta 😕');console.error(err)});
+async function decodeModel(){ // chunked: no long main-thread block while loader animates (CSS only)
+ const bin=BETTA_B64,buf=new Uint8Array(Math.ceil(bin.length*3/4)),CH=1<<18;let w=0;
+ for(let off=0;off<bin.length;off+=CH){
+  const part=atob(bin.slice(off,Math.min(bin.length,off+CH)));
+  for(let i=0;i<part.length;i++)buf[w++]=part.charCodeAt(i);
+  if(window.__loadProgress)window.__loadProgress(90+6*off/bin.length);
+  await new Promise(r=>setTimeout(r,0));
+ }
+ return buf.buffer.slice(0,w);
+}
+let renderStarted=false;
+function startRender(){if(renderStarted)return;renderStarted=true;animate()}
+setTimeout(startRender,7000); // fallback: never leave a frozen loader
+decodeModel().then(buffer=>{
+ if(window.__loadProgress)window.__loadProgress(97);
+ new GLTFLoader().parse(buffer,'',gltf=>{
+  fish=gltf.scene;
+  const box=new THREE.Box3().setFromObject(fish);
+  const size=box.getSize(new THREE.Vector3());
+  const s=3.1/Math.max(size.x,size.y,size.z);
+  fish.scale.setScalar(s);
+  const wrap=new THREE.Group();wrap.add(fish);
+  const c=box.getCenter(new THREE.Vector3());
+  fish.position.set(-c.x*s,-c.y*s,-c.z*s);
+  fish=wrap;scene.add(fish);
+  gltf.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;
+  const ms=Array.isArray(o.material)?o.material:[o.material];
+  ms.forEach(m=>{if(m&&!fishMats.includes(m))fishMats.push(m)})}});
+  applyGfx();
+  mixer=new THREE.AnimationMixer(gltf.scene);
+  gltf.animations.forEach(a=>actions[a.name]=mixer.clipAction(a));
+  setAction('Swim');
+  if(window.__loadDone)window.__loadDone();
+  window.__bettaReady=true;
+  startRender();
+ },err=>{if(window.__loadFail)window.__loadFail('Could not load betta 😕');console.error(err);startRender()});
+}).catch(err=>{if(window.__loadFail)window.__loadFail('Could not load betta 😕');console.error(err);startRender()});
 
 // camera orbit (custom, touch friendly)
 let yaw=.4,pitch=.16,dist=11.5,tyaw=.4,tpitch=.16,tdist=11.5;
@@ -388,7 +415,6 @@ canvas.addEventListener('wheel',e=>{tdist=Math.max(6,Math.min(24,tdist+e.deltaY*
 
 document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{userMode=b.dataset.a;feeding=false;setAction(userMode)});
 window.__feed=(x,z)=>dropFood(x,z);window.__fishState=fishState;
-let night=false;
 document.getElementById('theme').onclick=e=>{
  night=!night;e.target.textContent=night?'☀️ Day':'🌙 Night';
  scene.background.set(night?0x03182b:0x0a4a63);scene.fog.color.copy(scene.background);
@@ -417,16 +443,17 @@ addEventListener('resize',resize);resize();
 
 const clock=new THREE.Clock();const dummy=new THREE.Object3D();
 const _to=new THREE.Vector3(),_mouth=new THREE.Vector3(),_fwd=new THREE.Vector3();
-let frameNo=0,fpsEMA=60,qualityLevel=0,qualityTimer=0;
+let frameNo=0,fpsEMA=60,qualityLevel=0,qualityTimer=0,dprCap=DPR_CAP(),goodTimer=0;
 let fpsShown=0;
 function setQuality(level){if(level===qualityLevel&&frameNo>0)return;qualityLevel=level;
  // expensive passes go first, resolution last (max fps, best visuals)
- if(bloomPass)bloomPass.enabled=level<1;
- sun.castShadow=!!gfx[5]&&level<2;
- if(mirror)mirror.visible=!!gfx[2]&&level<2;
- let pr=[1.75,1.75,1.75,1.45,1.2,1][level];if(gfx[2]&&gfx[5])pr=Math.min(pr,1.5);
- renderer.setPixelRatio(Math.min(devicePixelRatio,pr));
- useComposer=level<5;
+ if(bloomPass)bloomPass.enabled=level<2;
+ sun.castShadow=!!gfx[5]&&level<2&&!SAFE;
+ if(mirror)mirror.visible=!!gfx[2]&&level<2&&!SAFE;
+ let pr=[dprCap,dprCap,1.1,1,1,.85][level];
+ if(gfx[2]||gfx[5]||gfx[8])pr=Math.min(pr,1.25); // safe caps with heavy options on
+ renderer.setPixelRatio(Math.min(devicePixelRatio,SAFE?1:pr));
+ useComposer=!!gfx[8]&&level<3&&!SAFE&&!!composer;
  resize();
 }
 function adaptQuality(dt){if(dt<=0)return;fpsEMA+=((1/dt)-fpsEMA)*.05;qualityTimer+=dt;
@@ -435,11 +462,14 @@ function adaptQuality(dt){if(dt<=0)return;fpsEMA+=((1/dt)-fpsEMA)*.05;qualityTim
   if(pill.style.display!=='none')pill.textContent=fpsShown+' fps · Q'+qualityLevel;
   const fv=document.getElementById('fpsVal');
   if(fv)fv.textContent='Now: '+fpsShown+' fps · quality level '+qualityLevel+' (auto)'}
+ if(fpsEMA>55&&qualityLevel===0&&!SAFE){goodTimer+=dt;
+  if(goodTimer>6&&dprCap<1.5){dprCap=Math.min(1.5,dprCap+.25);goodTimer=0;
+   renderer.setPixelRatio(Math.min(devicePixelRatio,dprCap));resize()}}
+ else goodTimer=0;
  if(qualityTimer<2)return;qualityTimer=0;
  if(fpsEMA<50&&qualityLevel<5)setQuality(qualityLevel+1);
- else if(fpsEMA>58&&qualityLevel>0&&qualityTimer===0)setQuality(qualityLevel-1);
+ else if(fpsEMA>58&&qualityLevel>0)setQuality(qualityLevel-1);
 }
-const params=new URLSearchParams(location.search);
 if(params.get('night'))document.getElementById('theme').click();
 if(params.get('gfx'))document.getElementById('gfxPanel').classList.add('open');
 applyGfx();
@@ -501,7 +531,7 @@ function animate(){
  }
  // eat-burst bubbles
  for(let i=bursts.length-1;i>=0;i--){const b=bursts[i];b.position.addScaledVector(b.userData.v,dt);b.material.opacity-=dt*1.4;
-  if(b.material.opacity<=0){scene.remove(b);bursts.splice(i,1)}}
+  if(b.material.opacity<=0){scene.remove(b);b.geometry.dispose();b.material.dispose();bursts.splice(i,1)}}
  // trail follows fish
  if(fish&&gfx[10]&&frameNo%3===0){
   if(!trailInit){for(let i=0;i<TRAIL_N;i++){trailPos[i*3]=fishState.pos.x;trailPos[i*3+1]=fishState.pos.y;trailPos[i*3+2]=fishState.pos.z}trailInit=true}
@@ -515,12 +545,12 @@ function animate(){
  // plants sway
  plants.forEach(p=>{p.rotation.z=Math.sin(t*1.1+p.userData.ph)*.13;p.rotation.x=Math.cos(t*.9+p.userData.ph)*.06});
  // bubbles rise (throttled to every 2nd frame)
- if(frameNo%2===0)bData.forEach((b,i)=>{
-  b.y+=b.v*dt*2;if(b.y>4.6)b.y=-3.1;
+ if(frameNo%3===0)bData.forEach((b,i)=>{
+  b.y+=b.v*dt*3;if(b.y>4.6)b.y=-3.1;
   dummy.position.set(b.x+Math.sin(t*2+i)*.12,b.y,b.z);
   dummy.scale.setScalar(b.s);dummy.updateMatrix();bubbles.setMatrixAt(i,dummy.matrix);
  });
- if(frameNo%2===0)bubbles.instanceMatrix.needsUpdate=true;
+ if(frameNo%3===0)bubbles.instanceMatrix.needsUpdate=true;
  // food sink + spin
  foods.forEach(f=>{f.position.y-=dt*.35;f.rotation.x+=dt*2;f.rotation.y+=dt*1.4;
   if(f.position.y<-3){f.position.y=-3}});
@@ -530,5 +560,5 @@ function animate(){
  camera.position.set(cx,cy,cz);camera.lookAt(0,.2,0);
  if(composer&&useComposer)composer.render();else renderer.render(scene,camera);
 }
-animate();
+if(SAFE){const toast=document.createElement('div');toast.className='pill';toast.style.cssText='bottom:150px;left:50%;transform:translateX(-50%);z-index:7';toast.textContent='🛟 Safe mode: light graphics';document.body.appendChild(toast);setTimeout(()=>toast.remove(),5000)}
 </script></body></html>
