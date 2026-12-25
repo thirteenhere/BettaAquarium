@@ -18,12 +18,85 @@ button.on{background:#0e9bb5;border-color:#bff3ff}
 #gfxPanel h3{margin:0 0 8px;font-size:15px}
 #gfxPanel label{display:flex;align-items:center;gap:9px;padding:6px 0;font-size:13.5px;cursor:pointer}
 #gfxPanel input{width:18px;height:18px;accent-color:#12b5cb;flex:none}
-#load{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;background:#062a3a;font-size:18px}
+/* betta-loading-filler */
+#load{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:radial-gradient(120% 90% at 50% 0%,#0d5a7a 0%,#083c55 45%,#04222f 100%);transition:opacity .7s ease;overflow:hidden}
+#load.done{opacity:0;pointer-events:none}
+#load .rays{position:absolute;inset:-20% 0 auto 0;height:75%;background:repeating-linear-gradient(100deg,transparent 0 46px,rgba(160,230,255,.07) 46px 78px,transparent 78px 130px);transform:skewX(-8deg);animation:rays 7s ease-in-out infinite alternate}
+@keyframes rays{from{opacity:.45;transform:skewX(-8deg) translateX(-14px)}to{opacity:1;transform:skewX(-8deg) translateX(14px)}}
+#load .bub{position:absolute;bottom:-30px;left:var(--x);width:var(--s);height:var(--s);border-radius:50%;border:1.5px solid rgba(200,240,255,.75);background:radial-gradient(circle at 32% 30%,rgba(255,255,255,.85),rgba(160,220,255,.12) 55%);animation:rise var(--d) linear infinite;animation-delay:var(--delay);opacity:0}
+@keyframes rise{0%{transform:translate(0,0);opacity:0}12%{opacity:.9}85%{opacity:.7}100%{transform:translate(var(--drift),-108vh);opacity:0}}
+#load .swimlane{position:relative;width:min(88vw,520px);height:130px}
+#load .fishwrap{position:absolute;top:18px;left:0;animation:swimacross 6.5s ease-in-out infinite}
+@keyframes swimacross{0%{transform:translateX(-130px)}55%{transform:translateX(calc(min(88vw,520px) - 40px))}56%{transform:translateX(calc(min(88vw,520px) - 40px)) scaleX(-1)}100%{transform:translateX(-130px) scaleX(-1)}}
+#load .fishbob{animation:bob 1.6s ease-in-out infinite}
+@keyframes bob{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-13px) rotate(3deg)}}
+#load .tail{transform-origin:52px 45px;animation:wag .55s ease-in-out infinite alternate}
+@keyframes wag{from{transform:rotate(-9deg)}to{transform:rotate(11deg)}}
+#load .fin{transform-origin:78px 62px;animation:wag .7s ease-in-out infinite alternate-reverse}
+#load h1{margin:0;padding:0 12px;text-align:center;font-size:clamp(20px,5.4vw,30px);letter-spacing:.4px;text-shadow:0 2px 18px rgba(0,0,0,.45);z-index:1}
+#load .sub{margin:-8px 0 0;font-size:14px;opacity:.85;z-index:1}
+#load .tankbar{position:relative;width:min(78vw,340px);height:26px;border:2px solid rgba(190,235,255,.65);border-radius:999px;overflow:hidden;background:rgba(3,32,46,.55);box-shadow:inset 0 2px 10px rgba(0,0,0,.4);z-index:1}
+#load .fill{position:absolute;inset:0;width:0%;background:linear-gradient(180deg,#3fd2e8,#0e86b5 70%,#0a6d99);transition:width .25s ease}
+#load .wave{position:absolute;top:-7px;left:0;width:200%;height:12px;animation:wave 1.4s linear infinite}
+@keyframes wave{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+#load .pct{font-size:15px;font-weight:700;letter-spacing:1px;z-index:1}
+#load .sig{position:absolute;bottom:16px;right:12px;font-size:12px;max-width:92vw;opacity:.9;background:rgba(4,40,58,.5);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:6px 12px}
+#load .retry{display:none;z-index:1}
+#load.failed .retry{display:block}
+#load.failed .tankbar,#load.failed .pct{display:none}
 </style>
 <script type="importmap">{"imports":{"three":"./three.module.js","three/addons/":"./addons/"}}</script>
 </head><body>
 <canvas id="c"></canvas>
-<div id="load">🐠 Filling the tank…</div>
+<div id="load" role="status" aria-label="Loading aquarium">
+<div class="rays"></div><span class="bub" style="--x:6%;--s:10px;--d:7s;--delay:-1s;--drift:18px"></span><span class="bub" style="--x:14%;--s:16px;--d:9s;--delay:-3s;--drift:-14px"></span><span class="bub" style="--x:22%;--s:8px;--d:6s;--delay:-0s;--drift:10px"></span><span class="bub" style="--x:31%;--s:13px;--d:8s;--delay:-4s;--drift:-20px"></span><span class="bub" style="--x:42%;--s:9px;--d:6.5s;--delay:-2s;--drift:14px"></span><span class="bub" style="--x:52%;--s:18px;--d:10s;--delay:-5s;--drift:-10px"></span><span class="bub" style="--x:61%;--s:8px;--d:5.5s;--delay:-1.5s;--drift:16px"></span><span class="bub" style="--x:70%;--s:14px;--d:8.5s;--delay:-3.5s;--drift:-16px"></span><span class="bub" style="--x:79%;--s:10px;--d:7s;--delay:-0.5s;--drift:12px"></span><span class="bub" style="--x:87%;--s:17px;--d:9.5s;--delay:-4.5s;--drift:-12px"></span><span class="bub" style="--x:93%;--s:9px;--d:6s;--delay:-2.5s;--drift:8px"></span><span class="bub" style="--x:37%;--s:7px;--d:5s;--delay:-5.5s;--drift:-8px"></span><span class="bub" style="--x:66%;--s:7px;--d:5.2s;--delay:-6s;--drift:10px"></span><span class="bub" style="--x:18%;--s:7px;--d:5.8s;--delay:-6.5s;--drift:-6px"></span>
+<div class="swimlane"><div class="fishwrap"><div class="fishbob">
+<svg width="150" height="96" viewBox="0 0 150 96" aria-hidden="true">
+<defs><linearGradient id="bettaGrad" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#ff5a6e"/><stop offset=".55" stop-color="#c93b8f"/><stop offset="1" stop-color="#2e7fe8"/>
+</linearGradient></defs>
+<g class="tail"><path d="M54 45 C30 18 8 14 4 26 C1 36 14 44 6 58 C0 70 16 84 34 76 C46 71 52 58 56 50 Z" fill="url(#bettaGrad)" opacity=".82"/></g>
+<path class="fin" d="M76 60 C66 80 52 90 44 86 C38 82 52 64 66 56 Z" fill="url(#bettaGrad)" opacity=".75"/>
+<path d="M48 46 C62 28 92 22 112 34 C126 42 132 48 132 48 C132 48 124 56 110 62 C90 71 62 64 48 46 Z" fill="url(#bettaGrad)"/>
+<path d="M84 30 C92 16 108 12 116 20 C108 24 98 30 90 38 Z" fill="url(#bettaGrad)" opacity=".8"/>
+<circle cx="118" cy="44" r="3.4" fill="#06222f"/><circle cx="119.2" cy="42.8" r="1.2" fill="#fff"/>
+</svg></div></div></div>
+<h1>🐠 Loading aquarium…</h1>
+<p class="sub" id="loadStep">Filling the tank</p>
+<div class="tankbar"><div class="fill" id="loadFill">
+<svg class="wave" viewBox="0 0 200 12" preserveAspectRatio="none"><path d="M0 7 Q12 1 25 7 T50 7 T75 7 T100 7 T125 7 T150 7 T175 7 T200 7 V12 H0 Z" fill="rgba(190,245,255,.85)"/></svg>
+</div></div>
+<div class="pct" id="loadPct">0%</div>
+<button class="retry" id="loadRetry">↻ Retry</button>
+<div class="sig">Made with ❤️ by Thirtéèn</div>
+</div>
+<script>
+(function(){
+ var hold=/[?&]loading=1/.test(location.search);
+ var p=0,target=hold?72:90,done=false,failed=false;
+ var fill=document.getElementById('loadFill'),pct=document.getElementById('loadPct'),
+     step=document.getElementById('loadStep'),box=document.getElementById('load');
+ var steps=[[0,'Filling the tank'],[35,'Warming the water'],[62,'Planting the plants'],[85,'Waking the betta']];
+ function render(){fill.style.width=p+'%';pct.textContent=Math.round(p)+'%';
+  for(var i=steps.length-1;i>=0;i--)if(p>=steps[i][0]){if(!done)step.textContent=steps[i][1];break}}
+ var t0=performance.now();
+ (function tick(now){
+  if(failed)return;
+  var el=(now-t0)/1000;
+  if(!done){var goal=target*(1-Math.exp(-el/2.6));if(goal>p)p=Math.min(target,goal)}
+  render();
+  if(p<100||done&&!box.classList.contains('done'))requestAnimationFrame(tick);
+ })(t0);
+ window.__loadProgress=function(v){if(!hold&&v>p)p=Math.min(99,v);render()};
+ window.__loadDone=function(){if(hold||failed)return;done=true;p=100;step.textContent='Ready!';render();
+  setTimeout(function(){box.classList.add('done');
+   setTimeout(function(){box.style.display='none'},750)},260)};
+ window.__loadFail=function(msg){if(hold)return;failed=true;box.classList.add('failed');
+  box.classList.remove('done');box.style.display='flex';box.style.opacity='1';
+  step.textContent=msg||'Could not load the aquarium 😕';
+  document.getElementById('loadRetry').onclick=function(){location.reload()}};
+})();
+</script>
 <div class="pill" id="title">🐠 Betta Aquarium</div>
 <div class="pill" id="sig">Made with ❤️ by Thirtéèn</div>
 <div class="pill" id="fpsPill" style="top:56px;right:12px;display:none">60 fps</div>
@@ -55,8 +128,7 @@ renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();
- const l=document.getElementById('load');l.style.display='flex';
- l.textContent='Graphics reset — tap to reload 🐠';l.onclick=()=>location.reload();});
+ if(window.__loadFail)window.__loadFail('Graphics reset — tap Retry 🐠');});
 canvas.addEventListener('webglcontextrestored',()=>location.reload());
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x0a4a63);
@@ -258,8 +330,10 @@ function setAction(name){
  current=next;mode=name;
  document.querySelectorAll('[data-a]').forEach(b=>b.classList.toggle('on',b.dataset.a===name));
 }
+if(window.__loadProgress)window.__loadProgress(93);
 const bin=atob(BETTA_B64);const buf=new Uint8Array(bin.length);
 for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
+if(window.__loadProgress)window.__loadProgress(96);
 new GLTFLoader().parse(buf.buffer,'',gltf=>{
  fish=gltf.scene;
  const box=new THREE.Box3().setFromObject(fish);
@@ -277,9 +351,9 @@ new GLTFLoader().parse(buf.buffer,'',gltf=>{
  mixer=new THREE.AnimationMixer(gltf.scene);
  gltf.animations.forEach(a=>actions[a.name]=mixer.clipAction(a));
  setAction('Swim');
- document.getElementById('load').style.display='none';
+ if(window.__loadDone)window.__loadDone();
  window.__bettaReady=true;
-},err=>{document.getElementById('load').textContent='Could not load betta 😕';console.error(err)});
+},err=>{if(window.__loadFail)window.__loadFail('Could not load betta 😕');console.error(err)});
 
 // camera orbit (custom, touch friendly)
 let yaw=.4,pitch=.16,dist=11.5,tyaw=.4,tpitch=.16,tdist=11.5;
